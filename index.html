@@ -29,7 +29,7 @@ img,video,audio{max-width:100%;display:block;margin:8px 0;border-radius:8px}
 #toast{position:fixed;left:14px;right:14px;bottom:env(safe-area-inset-bottom,0);margin-bottom:12px;background:var(--hi);color:#1b2350;border-radius:12px;padding:12px;display:none}
 </style></head><body><main id="app">Loading…</main><div id="toast" role="status"></div>
 <script>
-// Paste your two values from Supabase here. Never paste a secret const SUPABASE_URL='PASTE_PROJECT_URL', SUPABAor service_role key.
+// Paste your two values from Supabase here. Never paste a secret or service_role key.
 const SUPABASE_URL='https://ejscqsbcefrlccdowwpp.supabase.co', SUPABASE_KEY='sb_publishable_rYSr6towONiZJjsnv6aLaw_9gDeFhyD';
 const app=document.getElementById('app'),iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),dt=s=>new Date(s+'T00:00');
 let db,days={},subs=['DSA','Maths','Programming','Fitness'],sel=iso(new Date()),month=new Date(),view='cal',menu=false,sub='DSA',range='week',keys={},dl=null,queue=Promise.resolve();
@@ -62,7 +62,7 @@ const move=n=>{month=new Date(y,m+n,1);render()};
 app.append(h('div',{className:'row'},h('h1',{textContent:month.toLocaleDateString('en-IN',{month:'long',year:'numeric'})}),btn('📊 Report',()=>go('rep'))),h('div',{className:'row'},btn('‹',()=>move(-1)),btn('Today',()=>{month=new Date();render()},'grow'),btn('›',()=>move(1))),g,h('p',{},btn('Sign out',async()=>{await chain;await sb.auth.signOut();location.reload()})),h('p',{},h('small',{textContent:'Green dot: all tasks done. Yellow dot: some pending. Synced to your account.'})))}
 
 function task(){const d=day();app.append(head(label(),true),tabs());
-app.append(h('div',{id:'menu',hidden:!menu,className:'menu row'},btn('Add image',()=>pick('image/*',attach)),btn('Add audio',()=>pick('audio/*',attach)),btn('Copy earlier tasks',carry),btn('Send reminders to phone calendar',ics)));
+app.append(h('div',{id:'menu',hidden:!menu,className:'menu row'},btn('Add image',()=>pick('image/*',attach)),btn('Add audio',()=>pick('audio/*',attach)),btn('Copy earlier tasks',carry),btn('Turn on notifications',allow),btn('Send reminders to phone calendar',ics)));
 const name=h('input',{placeholder:'New task',className:'grow',ariaLabel:'New task'}),time=h('input',{type:'time',ariaLabel:'Reminder time'});
 const add=()=>{if(!name.value.trim())return;d.tasks.push({text:name.value.trim(),sub,time:time.value,done:false});save();if(time.value&&window.Notification&&Notification.permission==='default')Notification.requestPermission();render()};
 name.onkeydown=e=>{if(e.key==='Enter')add()};
@@ -107,16 +107,28 @@ h('p',{},btn('Download Excel',()=>{if(!window.XLSX)return toast('Excel export di
 
 function render(){app.textContent='';({cal,task,note,rep})[view]()}
 const fired=new Set();
-setInterval(()=>{const n=new Date(),k=iso(n),now=n.toTimeString().slice(0,5);(days[k]?.tasks||[]).forEach(t=>{const id=k+now+t.text;if(!t.done&&t.time===now&&!fired.has(id)){fired.add(id);toast('Reminder: '+t.sub+', '+t.text);try{new Notification(t.text,{body:t.sub})}catch(e){}}})},15000);
-function login(){app.textContent='';const email=h('input',{type:'email',placeholder:'Email',className:'grow',ariaLabel:'Email'}),pass=h('input',{type:'password',placeholder:'Password (6 or more)',className:'grow',ariaLabel:'Password'});
-const go2=async up=>{const c={email:email.value.trim(),password:pass.value};const{data,error}=up?await sb.auth.signUp({...c,options:{emailRedirectTo:location.href.split('#')[0]}}):await sb.auth.signInWithPassword(c);if(error)return toast(error.message);if(data.session)start(data.session);else toast('Check your email to confirm, then sign in.')};
-app.append(h('h1',{textContent:'Dayflow'}),h('div',{className:'row'},email),h('div',{className:'row'},pass),h('div',{className:'row'},btn('Sign in',()=>go2(false),'grow on'),btn('Create account',()=>go2(true),'grow')))}
+async function notify(title,body){if(!window.Notification||Notification.permission!=='granted')return;try{const reg=await navigator.serviceWorker.ready;await reg.showNotification(title,{body,icon:'icon.svg'})}catch(e){try{new Notification(title,{body})}catch(x){}}}
+async function allow(){if(!window.Notification)return toast('This browser doesn’t support notifications. On iPhone, add Dayflow to your Home Screen first.');const p=await Notification.requestPermission();if(p!=='granted')return toast('Notifications are blocked. Allow them in your browser’s site settings.');toast('Notifications are on.');notify('Dayflow','Notifications are working.')}
+setInterval(()=>{const n=new Date(),k=iso(n),now=n.toTimeString().slice(0,5);(days[k]?.tasks||[]).forEach(t=>{const id=k+now+t.text;if(!t.done&&t.time===now&&!fired.has(id)){fired.add(id);toast('Reminder: '+t.sub+', '+t.text);notify(t.text,t.sub)}})},15000);
+function login(up=false){app.textContent='';
+const field=(type,text,auto)=>h('input',{type,placeholder:text,ariaLabel:text,autocomplete:auto,className:'grow'});
+const name=field('text','Full name','name'),email=field('email','Email','email'),pass=field('password','Password (6 or more)',up?'new-password':'current-password'),again=field('password','Confirm password','new-password');
+const submit=async()=>{const c={email:email.value.trim(),password:pass.value};
+if(!c.email||!c.password||(up&&!name.value.trim()))return toast('Fill in all the fields.');
+if(up&&c.password.length<6)return toast('Password needs 6 or more characters.');
+if(up&&c.password!==again.value)return toast('Passwords don’t match.');
+const{data,error}=up?await sb.auth.signUp({...c,options:{data:{full_name:name.value.trim()},emailRedirectTo:location.href.split('#')[0]}}):await sb.auth.signInWithPassword(c);
+if(error)return toast(error.message);if(data.session)start(data.session);else toast('Check your email to confirm, then sign in.')};
+app.append(h('h1',{textContent:up?'Create your account':'Dayflow'}),...(up?[name,email,pass,again]:[email,pass]).map(i=>h('div',{className:'row'},i)),h('div',{className:'row'},btn(up?'Create account':'Sign in',submit,'grow on')),!up&&h('div',{className:'row'},btn('Forgot password?',async()=>{const m=email.value.trim();if(!m)return toast('Type your email first, then tap Forgot password.');const{error}=await sb.auth.resetPasswordForEmail(m,{redirectTo:location.href.split('#')[0]});toast(error?error.message:'If that email has an account, a reset link is on its way.')},'grow')),h('div',{className:'row'},btn(up?'I already have an account':'New here? Create account',()=>login(!up),'grow')))}
+function newPassword(session){app.textContent='';const field=text=>h('input',{type:'password',placeholder:text,ariaLabel:text,autocomplete:'new-password',className:'grow'}),a=field('New password (6 or more)'),b=field('Confirm new password');
+app.append(h('h1',{textContent:'Set a new password'}),h('div',{className:'row'},a),h('div',{className:'row'},b),h('div',{className:'row'},btn('Save password',async()=>{if(a.value.length<6)return toast('Password needs 6 or more characters.');if(a.value!==b.value)return toast('Passwords don’t match.');const{error}=await sb.auth.updateUser({password:a.value});if(error)return toast(error.message);toast('Password changed.');start(session)},'grow on')))}
 function start(session){uid=session.user.id;app.textContent='Loading…';
 const ready=async()=>{await pull();sub=subs[0];render()};
 const open=indexedDB.open('dayplanner-'+uid,1);open.onupgradeneeded=()=>open.result.createObjectStore('s');open.onerror=ready;
 open.onsuccess=()=>{db=open.result;const req=db.transaction('s').objectStore('s').openCursor();req.onsuccess=()=>{const c=req.result;if(c){c.key==='subs'?subs=c.value:days[c.key]=c.value;c.continue()}else ready()}};
 addEventListener('online',flush);document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&view==='cal'){await pull();if(view==='cal')render()}})}
 if(SUPABASE_URL.startsWith('PASTE'))app.textContent='Add your Supabase URL and key in index.html (see README).';
-else{sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);sb.auth.getSession().then(({data})=>data.session?start(data.session):login())}
+else if(!window.supabase)app.textContent='Couldn’t load. Check your internet and refresh.';
+else{const recovering=location.hash.includes('type=recovery'),bad=location.hash.includes('error_code');sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);sb.auth.getSession().then(({data})=>{if(data.session)recovering?newPassword(data.session):start(data.session);else login();if(bad)toast('That email link is invalid or expired. Request a new one.')})}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
